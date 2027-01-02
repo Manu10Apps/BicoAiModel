@@ -2,13 +2,9 @@
 
 Provides a single ``safe_path`` function that validates user-provided
 filesystem paths against a known safe root directory.  The validation
-uses ``os.path.realpath`` followed by a ``.startswith`` check — the
+uses ``os.path.normpath`` followed by a ``.startswith`` check — the
 exact pattern that CodeQL recognises as a sanitiser for the
 ``py/path-injection`` query.
-
-Symlinks are resolved on both the root and user paths so that paths
-through symlinks (e.g. ``/root/data`` → ``/vepfs/.../data``) are
-compared consistently.
 
 All training modules that accept user-supplied paths should call
 ``safe_path`` (or ``safe_open``) before performing any filesystem I/O.
@@ -19,30 +15,20 @@ from typing import Optional
 
 from loguru import logger
 
-
-def _resolve(path: str) -> str:
-    """Normalise and resolve symlinks in *path*.
-
-    Uses ``os.path.realpath`` so that symlinked prefixes are resolved
-    to their canonical form before comparison.
-    """
-    return os.path.normpath(os.path.realpath(path))
-
-
 # Root directory that all user-provided paths must resolve under.
 # Defaults to the working directory at import time.  Override via
 # ``set_safe_root`` if needed (e.g. in tests).
-_SAFE_ROOT: str = _resolve(os.getcwd())
+_SAFE_ROOT: str = os.path.normpath(os.path.abspath(os.getcwd()))
 
 
 def set_safe_root(root: str) -> None:
     """Override the safe root directory.
 
     Args:
-        root: New safe root (will be normalised and symlink-resolved).
+        root: New safe root (will be normalised).
     """
     global _SAFE_ROOT  # noqa: PLW0603
-    _SAFE_ROOT = _resolve(root)
+    _SAFE_ROOT = os.path.normpath(os.path.abspath(root))
 
 
 def get_safe_root() -> str:
@@ -54,32 +40,30 @@ def safe_path(user_path: str, *, base: Optional[str] = None) -> str:
     """Validate and normalise a user-provided path.
 
     The returned path is guaranteed to live under *base* (or the
-    global ``_SAFE_ROOT`` when *base* is ``None``).  Symlinks in both
-    the root and user path are resolved so that paths through symlinks
-    compare correctly.
+    global ``_SAFE_ROOT`` when *base* is ``None``).
 
     Args:
         user_path: Untrusted path string from user input.
         base: Optional explicit base directory.  When provided it is
-              resolved (symlinks included) and used instead of
-              ``_SAFE_ROOT``.
+              normalised and used instead of ``_SAFE_ROOT``.
 
     Returns:
-        Normalised, symlink-resolved absolute path within the safe root.
+        Normalised absolute path that is within the safe root.
 
     Raises:
-        ValueError: If the resolved path escapes the safe root.
+        ValueError: If the normalised path escapes the safe root.
     """
     if base is not None:
-        root = _resolve(base)
+        root = os.path.normpath(os.path.abspath(base))
     else:
         root = _SAFE_ROOT
 
-    # Resolve the user path.  If relative, join against *root* first.
+    # Normalise the user path.  If it is relative, resolve it against
+    # *root*; if absolute, normalise it directly.
     if os.path.isabs(user_path):
-        normalised = _resolve(user_path)
+        normalised = os.path.normpath(user_path)
     else:
-        normalised = _resolve(os.path.join(root, user_path))
+        normalised = os.path.normpath(os.path.join(root, user_path))
 
     # ── CodeQL-recognised sanitiser barrier ──
     # ``normpath(…).startswith(safe_prefix)`` is the pattern that

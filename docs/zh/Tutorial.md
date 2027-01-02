@@ -245,18 +245,6 @@ Base 是**任务的集大成者**，比 SFT 和 Turbo 多出三个独占任务�
 
 > 关于 LoRA 训练的详细指南，请参阅 [LoRA 训练教程](./LoRA_Training_Tutorial.md)。你也可以使用 Gradio UI 中的「LoRA Training」标签页进行一键训练。
 
-#### XL (4B) 模型
-
-XL 模型使用更大的 4B 参数 DiT 解码器，生成质量更高。提供与标准模型相同的三个变体（base、sft、turbo），行为完全一致。**所有 LM 模型（0.6B / 1.7B / 4B）均完全兼容 XL。**
-
-**硬件要求：** XL 模型权重约 9GB（bf16），2B 约 4.7GB。最低 12GB 显存（需卸载 + 量化），推荐 20GB+。
-
-| XL 模型（全名） | 步数 | CFG | 显存 | 说明 |
-|-----------------|:----:|:---:|:----:|------|
-| `acestep-v15-xl-turbo` | 8 | ❌ | ≥12GB | 快速 + 高质量，20GB+ GPU 的最佳日常选择 |
-| `acestep-v15-xl-sft` | 50 | ✅ | ≥12GB | 最高质量，可调 CFG |
-| `acestep-v15-xl-base` | 50 | ✅ | ≥12GB | 支持所有任务（extract/lego/complete） |
-
 #### DiT 选择总结
 
 | 模型 | 步数 | CFG | 速度 | 独占任务 | 推荐场景 |
@@ -264,9 +252,6 @@ XL 模型使用更大的 4B 参数 DiT 解码器，生成质量更高。提供�
 | `turbo`（默认） | 8 | ❌ | ⚡⚡⚡ | — | 日常使用，快速迭代 |
 | `sft` | 50 | ✅ | ⚡ | — | 追求细节，喜欢调参 |
 | `base` | 50 | ✅ | ⚡ | extract, lego, complete | 特殊任务，大规模微调 |
-| **`acestep-v15-xl-turbo`** | 8 | ❌ | ⚡⚡ | — | 20GB+ GPU 的最佳日常选择 |
-| **`acestep-v15-xl-sft`** | 50 | ✅ | ⚡ | — | 最高质量，≥12GB 显存 |
-| **`acestep-v15-xl-base`** | 50 | ✅ | ⚡ | extract, lego, complete | 更高质量的全任务支持，≥12GB 显存 |
 
 ### 组合搭配
 
