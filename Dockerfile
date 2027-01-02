@@ -98,8 +98,8 @@ EXPOSE 7860 8001
 
 # ==================== Health check ====================
 HEALTHCHECK --interval=60s --timeout=10s --start-period=120s --retries=3 \
-    CMD curl -sf http://localhost:${GRADIO_PORT:-7860}/ > /dev/null 2>&1 \
-     || curl -sf http://localhost:${ACESTEP_API_PORT:-8001}/health > /dev/null 2>&1 \
+    CMD curl -sf http://localhost:${GRADIO_PORT:-${PORT:-7860}}/ > /dev/null 2>&1 \
+     || curl -sf http://localhost:${ACESTEP_API_PORT:-${PORT:-8001}}/health > /dev/null 2>&1 \
      || exit 1
 
 # ==================== Entrypoint ====================
@@ -134,16 +134,16 @@ if [ "${ACESTEP_INIT_SERVICE:-true}" = "true" ]; then
 fi
 
 if [ "${ACESTEP_MODE}" = "api" ]; then
-    echo "Starting REST API server on 0.0.0.0:${ACESTEP_API_PORT:-8001} ..."
+    echo "Starting REST API server on 0.0.0.0:${ACESTEP_API_PORT:-${PORT:-8001}} ..."
     exec uv run python -m acestep.api_server \
         --host "${ACESTEP_API_HOST:-0.0.0.0}" \
-        --port "${ACESTEP_API_PORT:-8001}" \
+        --port "${ACESTEP_API_PORT:-${PORT:-8001}}" \
         ${ACESTEP_EXTRA_ARGS:-}
 else
-    echo "Starting Gradio UI on 0.0.0.0:${GRADIO_PORT:-7860} ..."
+    echo "Starting Gradio UI on 0.0.0.0:${GRADIO_PORT:-${PORT:-7860}} ..."
     exec uv run python -m acestep.acestep_v15_pipeline \
         --server-name "${GRADIO_SERVER_NAME:-0.0.0.0}" \
-        --port "${GRADIO_PORT:-7860}" \
+        --port "${GRADIO_PORT:-${PORT:-7860}}" \
         --backend "${ACESTEP_LLM_BACKEND:-pt}" \
         ${INIT_ARGS} \
         ${ACESTEP_EXTRA_ARGS:-}
