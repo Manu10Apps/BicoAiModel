@@ -176,9 +176,10 @@ export default function Home() {
   const [authConfirmPassword, setAuthConfirmPassword] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
   const [passwordResetToken, setPasswordResetToken] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
-  const [registrationEnabled, setRegistrationEnabled] = useState(false);
+  const [registrationStatus, setRegistrationStatus] = useState<"loading" | "enabled" | "disabled" | "unavailable">("loading");
   const [passwordResetEnabled, setPasswordResetEnabled] = useState(false);
   const [authError, setAuthError] = useState("");
   const [authNotice, setAuthNotice] = useState("");
@@ -210,15 +211,20 @@ export default function Home() {
       }
       if (config.ok) {
         const result: { registration_enabled?: boolean; password_reset_enabled?: boolean; max_duration_seconds?: number } = await config.json();
-        setRegistrationEnabled(result.registration_enabled === true);
+        setRegistrationStatus(result.registration_enabled === true ? "enabled" : "disabled");
         setPasswordResetEnabled(result.password_reset_enabled === true);
         const configuredMaxDuration = result.max_duration_seconds;
         if (typeof configuredMaxDuration === "number" && Number.isInteger(configuredMaxDuration) && configuredMaxDuration >= 30) {
           setMaxDurationSeconds(configuredMaxDuration);
         }
+      } else {
+        setRegistrationStatus("unavailable");
       }
     }).catch(() => {
-      if (active) setAuthError("The account service is unavailable.");
+      if (active) {
+        setRegistrationStatus("unavailable");
+        setAuthError("The account service is unavailable.");
+      }
     }).finally(() => {
       if (active) setAuthLoading(false);
     });
@@ -495,12 +501,14 @@ export default function Home() {
 
   async function submitAccount(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (authSubmitting) return;
     setAuthError("");
     setAuthNotice("");
     if (authMode === "reset" && authPassword !== authConfirmPassword) {
       setAuthError("The passwords do not match.");
       return;
     }
+    setAuthSubmitting(true);
     try {
       const endpoint = authMode === "register"
         ? "/api/auth/register"
@@ -545,6 +553,8 @@ export default function Home() {
       setAuthConfirmPassword("");
     } catch {
       setAuthError("The BicoX account service is unavailable.");
+    } finally {
+      setAuthSubmitting(false);
     }
   }
 
@@ -611,7 +621,7 @@ export default function Home() {
         : "Account sessions are protected by an HttpOnly cookie. Generation requires an available local BicoX model.";
     return (
       <main className="account-gate">
-        <form className="account-card" onSubmit={submitAccount}>
+        <form className="account-card" onSubmit={submitAccount} aria-busy={authSubmitting}>
           <div className="brand-mark"><span>B</span></div>
           <p className="eyebrow">BICO MUSIC · PRIVATE STUDIO</p>
           <h1>{authTitle}</h1>
@@ -643,15 +653,35 @@ export default function Home() {
               <small>Terms version {TERMS_VERSION}. Do not submit material or voice recordings without the necessary rights and consent.</small>
             </>
           )}
-          {authMode === "login" && <button className="account-link" type="button" onClick={() => { setAuthError(""); setAuthNotice(""); setAuthMode("forgot"); }}>Forgot password?</button>}
+          {authMode === "login" && <button className="account-link" type="button" disabled={authSubmitting} onClick={() => { setAuthError(""); setAuthNotice(""); setAuthMode("forgot"); }}>Forgot password?</button>}
           {authMode === "forgot" && !passwordResetEnabled && <small>Email password recovery is not configured. Contact a BicoX administrator.</small>}
           {authError && <p className="account-error" role="alert">{authError}</p>}
           {authNotice && <p className="account-notice" role="status">{authNotice}</p>}
-          <button className="generate-button" type="submit">{authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : authMode === "reset" ? "Save new password" : "Sign in"}</button>
-          {(authMode === "forgot" || authMode === "reset") && <button className="account-link" type="button" onClick={() => { setAuthError(""); setAuthNotice(""); setAuthMode("login"); }}>Back to sign in</button>}
-          {(authMode === "login" || authMode === "register") && (registrationEnabled
-            ? <button className="account-link" type="button" onClick={() => { setAuthError(""); setAuthNotice(""); setAuthPassword(""); setAuthConfirmPassword(""); setTermsAccepted(false); setAuthMode((mode) => mode === "login" ? "register" : "login"); }}>{authMode === "register" ? "Already registered? Sign in" : "Create an account"}</button>
-            : <small>New accounts are provisioned by a BicoX administrator.</small>)}
+          <button className="generate-button" type="submit" disabled={authSubmitting}>
+            {authSubmitting
+              ? authMode === "register" ? "Creating account…" : authMode === "forgot" ? "Sending reset link…" : authMode === "reset" ? "Saving password…" : "Signing in…"
+              : authMode === "register" ? "Create account" : authMode === "forgot" ? "Send reset link" : authMode === "reset" ? "Save new password" : "Sign in"}
+          </button>
+          {(authMode === "forgot" || authMode === "reset") && <button className="account-link" type="button" disabled={authSubmitting} onClick={() => { setAuthError(""); setAuthNotice(""); setAuthMode("login"); }}>Back to sign in</button>}
+          {(authMode === "login" || authMode === "register") && (
+            <>
+              <button className="account-link" type="button" disabled={authSubmitting} onClick={() => {
+                setAuthError("");
+                setAuthNotice("");
+                if (authMode === "login" && registrationStatus !== "enabled") {
+                  setAuthNotice(registrationStatus === "disabled"
+                    ? "Account creation is currently disabled. Contact a BicoX administrator to request an account."
+                    : "Account creation is unavailable because account settings could not be loaded. Please try again later.");
+                  return;
+                }
+                setAuthPassword("");
+                setAuthConfirmPassword("");
+                setTermsAccepted(false);
+                setAuthMode((mode) => mode === "login" ? "register" : "login");
+              }}>{authMode === "register" ? "Already have an account? Sign in" : "Create an account"}</button>
+              {authMode === "login" && registrationStatus === "disabled" && <small>New accounts are provisioned by a BicoX administrator.</small>}
+            </>
+          )}
         </form>
       </main>
     );
