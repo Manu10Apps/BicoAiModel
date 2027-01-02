@@ -1,8 +1,0 @@
-numpy
-scipy
-soundfile
-pyloudnorm
-transformers
-torch
-pytest
-mido
