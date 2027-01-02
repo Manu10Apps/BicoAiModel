@@ -125,7 +125,11 @@ def create_results_section(dit_handler) -> dict:
         
         all_cols = cols_1_4 + cols_5_8
         
-        status_output = gr.Textbox(label=t("results.generation_status"), interactive=False)
+        status_output = gr.Textbox(
+            label=t("results.generation_status"),
+            interactive=False,
+            elem_classes=["status-highlight"],
+        )
         
         # Batch navigation controls
         with gr.Row(equal_height=True):
@@ -140,7 +144,7 @@ def create_results_section(dit_handler) -> dict:
             )
             next_batch_status = gr.Textbox(
                 label=t("results.next_batch_status"),
-                value="", interactive=False, scale=3
+                value="", interactive=False, scale=3, elem_classes=["status-highlight"]
             )
             next_batch_btn = gr.Button(
                 t("results.next_btn"),
