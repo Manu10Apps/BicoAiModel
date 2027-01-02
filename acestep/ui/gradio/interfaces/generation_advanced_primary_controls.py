@@ -48,7 +48,7 @@ def build_lora_controls() -> dict[str, Any]:
             value=t("generation.lora_status_default"),
             interactive=False,
             lines=1,
-            elem_classes=["no-tooltip"],
+            elem_classes=["no-tooltip", "status-highlight"],
         )
     return {
         "lora_path": lora_path,

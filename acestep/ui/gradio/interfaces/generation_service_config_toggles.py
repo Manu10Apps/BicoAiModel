@@ -134,5 +134,6 @@ def build_service_init_controls(service_pre_initialized: bool, params: dict[str,
         interactive=False,
         lines=3,
         value=params.get("init_status", "") if service_pre_initialized else "",
+        elem_classes=["status-highlight"],
     )
     return {"init_btn": init_btn, "init_status": init_status}

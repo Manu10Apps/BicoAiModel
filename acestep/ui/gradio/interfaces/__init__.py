@@ -64,7 +64,11 @@ def create_gradio_interface(dit_handler, llm_handler, dataset_handler, init_para
     
     with gr.Blocks(
         title=t("app.title"),
-        theme=gr.themes.Soft(),
+        theme=gr.themes.Soft(
+            primary_hue="violet",
+            secondary_hue="amber",
+            neutral_hue="slate",
+        ),
         head=get_audio_player_preferences_head() + ("" if service_mode else get_user_preferences_head()) + """
         <script>
         /* Flip tooltips upward when they would overflow the viewport bottom.
@@ -82,12 +86,70 @@ def create_gradio_interface(dit_handler, llm_handler, dataset_handler, init_para
         </script>
         """,
         css="""
+        :root {
+            --ace-purple: #7c3aed;
+            --ace-violet: #8b5cf6;
+            --ace-gold: #9a6b0f;
+            --ace-gradient: linear-gradient(110deg, #6d28d9 0%, #8b5cf6 55%, #9a6b0f 100%);
+            --ace-gradient-soft: linear-gradient(
+                110deg, rgba(124, 58, 237, 0.12), rgba(212, 167, 44, 0.14)
+            );
+        }
+        .gradio-container {
+            --color-accent: var(--ace-violet);
+        }
+        .gradio-container button.primary,
+        .gradio-container .gr-button-primary {
+            background: var(--ace-gradient) !important;
+            border-color: transparent !important;
+            color: #fff !important;
+            box-shadow: 0 4px 14px rgba(124, 58, 237, 0.2);
+        }
+        .gradio-container button.primary:hover,
+        .gradio-container .gr-button-primary:hover {
+            filter: brightness(1.08);
+            box-shadow: 0 6px 18px rgba(124, 58, 237, 0.3);
+        }
+        .gradio-container button.secondary:hover,
+        .gradio-container .gr-button-secondary:hover {
+            background-image: var(--ace-gradient-soft) !important;
+            border-color: var(--ace-violet) !important;
+        }
+        .gradio-container [role="tab"][aria-selected="true"] {
+            background-image: linear-gradient(
+                90deg, rgba(124, 58, 237, 0.16), rgba(212, 167, 44, 0.16)
+            );
+            box-shadow: inset 0 -2px 0 transparent;
+            border-image: var(--ace-gradient) 1;
+        }
+        .gradio-container input[type="checkbox"],
+        .gradio-container input[type="radio"],
+        .gradio-container input[type="range"] {
+            accent-color: var(--ace-purple);
+        }
+        .gradio-container label:has(input[type="checkbox"]:checked),
+        .gradio-container label:has(input[type="radio"]:checked) {
+            background-image: var(--ace-gradient-soft);
+            border-radius: 8px;
+        }
+        .admin-ui {
+            box-shadow: inset 3px 0 0 var(--ace-violet), 0 0 0 1px rgba(212, 167, 44, 0.28);
+            border-radius: 10px;
+        }
+        .admin-ui > .label-wrap {
+            background-image: var(--ace-gradient-soft);
+        }
+        .status-highlight textarea {
+            background-image: var(--ace-gradient-soft) !important;
+            border-color: rgba(139, 92, 246, 0.45) !important;
+            box-shadow: inset 3px 0 0 rgba(154, 107, 15, 0.7);
+        }
         .main-header {
             text-align: center;
             margin-bottom: 2rem;
         }
         .section-header {
-            background: linear-gradient(90deg, #4CAF50, #45a049);
+            background: var(--ace-gradient);
             color: white;
             padding: 10px;
             border-radius: 5px;
