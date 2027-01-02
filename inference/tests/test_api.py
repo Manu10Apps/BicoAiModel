@@ -15,6 +15,51 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import main
 
 
+class FakeAceResponse:
+    def __init__(self, data=None, content=b"", status_code=200):
+        self._data = data
+        self.content = content
+        self.status_code = status_code
+
+    def json(self):
+        return self._data
+
+
+class FakeAceClient:
+    submitted_payload = None
+    requested_audio_path = None
+    task_status = 1
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc_value, traceback):
+        return None
+
+    async def post(self, path, **kwargs):
+        body = kwargs["json"]
+        if path == "/release_task":
+            FakeAceClient.submitted_payload = body
+            return FakeAceResponse({"code": 200, "data": {"task_id": "ace-task"}})
+        if path == "/query_result":
+            result = json.dumps([{
+                "file": "/v1/audio?path=output%2Ftest.wav",
+                "metas": {"bpm": 84, "keyscale": "D Minor"},
+            }])
+            return FakeAceResponse({
+                "code": 200,
+                "data": [{"task_id": "ace-task", "status": FakeAceClient.task_status, "result": result}],
+            })
+        raise AssertionError(f"Unexpected ACE-Step POST path: {path}")
+
+    async def get(self, path, params, timeout):
+        FakeAceClient.requested_audio_path = (path, params, timeout)
+        return FakeAceResponse(content=b"RIFF-test-audio")
+
+
 class ModelIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(main.app)
@@ -50,6 +95,71 @@ class ModelIntegrationTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 503)
         self.assertIn("checkpoint", response.json()["detail"].lower())
+
+    def test_ace_step_generation_uses_local_task_api_and_preserves_attribution(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = Path(temp_dir) / "accounts.sqlite3"
+            account = create_account(database, "ace-step@example.com", "secure-password-123", credits=5)
+            token, _ = issue_session(database, account["id"])
+            FakeAceClient.task_status = 1
+            FakeAceClient.submitted_payload = None
+            FakeAceClient.requested_audio_path = None
+            with (
+                patch.object(main, "AUTH_DATABASE", database),
+                patch.object(main, "ACE_STEP_API_URL", "http://127.0.0.1:8002"),
+                patch.object(main, "model_status", return_value={"available": True}),
+                patch("main.httpx.AsyncClient", FakeAceClient),
+            ):
+                response = self.client.post(
+                    "/v1/generate",
+                    headers={"Authorization": f"Bearer {token}"},
+                    json={
+                        "model": "ace-step-1.5",
+                        "prompt": "A warm East African gospel song",
+                        "styles": ["Gospel", "Afropop"],
+                        "durationSeconds": 60,
+                        "rightsAcknowledged": True,
+                        "termsVersion": "2027-01-01",
+                    },
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"RIFF-test-audio")
+        self.assertEqual(response.headers["X-BicoX-Credits-Remaining"], "4")
+        metadata = json.loads(response.headers["X-BicoX-Metadata"])
+        self.assertEqual(metadata["model"], "ACE-Step 1.5")
+        self.assertEqual(metadata["modelLicense"], "MIT (upstream model card)")
+        self.assertEqual(FakeAceClient.submitted_payload["batch_size"], 1)
+        self.assertIn("Gospel, Afropop", FakeAceClient.submitted_payload["prompt"])
+        self.assertEqual(FakeAceClient.requested_audio_path[0], "/v1/audio")
+        self.assertEqual(FakeAceClient.requested_audio_path[1], {"path": "output/test.wav"})
+
+    def test_ace_step_failure_refunds_reserved_generation_credits(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = Path(temp_dir) / "accounts.sqlite3"
+            account = create_account(database, "ace-step-failure@example.com", "secure-password-123", credits=5)
+            token, _ = issue_session(database, account["id"])
+            FakeAceClient.task_status = 2
+            with (
+                patch.object(main, "AUTH_DATABASE", database),
+                patch.object(main, "ACE_STEP_API_URL", "http://127.0.0.1:8002"),
+                patch.object(main, "model_status", return_value={"available": True}),
+                patch("main.httpx.AsyncClient", FakeAceClient),
+            ):
+                response = self.client.post(
+                    "/v1/generate",
+                    headers={"Authorization": f"Bearer {token}"},
+                    json={
+                        "model": "ace-step-1.5",
+                        "prompt": "An original song",
+                        "durationSeconds": 60,
+                        "rightsAcknowledged": True,
+                        "termsVersion": "2027-01-01",
+                    },
+                )
+
+            self.assertEqual(response.status_code, 502)
+            self.assertEqual(account_for_session(database, token)["credits"], 5)
 
     def test_generation_requires_account_and_rights_acknowledgement(self):
         payload = {

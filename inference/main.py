@@ -1,12 +1,16 @@
+import asyncio
 import json
 import hashlib
 import hmac
 import logging
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Literal
+from urllib.parse import parse_qs, urlsplit
 
+import httpx
 import torch
 from bicox_models.accounts import (
     AccountError,
@@ -40,12 +44,18 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from bicox_models.human_feedback import feedback_summary, list_feedback, record_feedback, resolve_feedback
 
 logger = logging.getLogger("bicox.inference")
-MODEL_IDS = ("bicox-v2.6", "bicox-v4.0", "bicox-v4.1")
+ACE_STEP_MODEL_ID = "ace-step-1.5"
+MODEL_IDS = ("ace-step-1.5", "bicox-v2.6", "bicox-v4.0", "bicox-v4.1")
 MODEL_NAMES = {
+    "ace-step-1.5": "ACE-Step 1.5 · Turbo (local licensed model)",
     "bicox-v2.6": "BicoX v2.6",
     "bicox-v4.0": "BicoX v4.0",
     "bicox-v4.1": "BicoX v4.1",
 }
+ACE_STEP_API_URL = os.environ.get("BICOX_ACE_STEP_URL", "").strip().rstrip("/")
+ACE_STEP_API_KEY = os.environ.get("BICOX_ACE_STEP_API_KEY", "")
+ACE_STEP_DIT_MODEL = os.environ.get("BICOX_ACE_STEP_DIT_MODEL", "acestep-v15-turbo")
+ACE_STEP_MAX_WAIT_SECONDS = 1800
 MODEL_ROOT = Path(os.environ.get("BICOX_MODEL_ROOT", "./models")).resolve()
 DEVICE_SETTING = os.environ.get("BICOX_DEVICE", "auto").lower()
 MAX_DURATION_SECONDS = int(os.environ.get("BICOX_MAX_DURATION_SECONDS", "360"))
@@ -65,7 +75,7 @@ KNOWN_INSTRUMENTS = {item["name"] for item in MUSIC_KNOWLEDGE["instruments"]}
 
 
 class GenerationRequest(BaseModel):
-    model: Literal["bicox-v2.6", "bicox-v4.0", "bicox-v4.1"]
+    model: Literal["ace-step-1.5", "bicox-v2.6", "bicox-v4.0", "bicox-v4.1"]
     mode: Literal["quick_song", "custom_song", "instrumental", "beat_generator"] = "quick_song"
     prompt: str = Field(min_length=1, max_length=4000)
     songTitle: str = Field(default="", max_length=120)
@@ -220,6 +230,37 @@ def inference_device() -> tuple[str, int]:
 
 
 def model_status(model_id: str) -> dict[str, object]:
+    if model_id == ACE_STEP_MODEL_ID:
+        result: dict[str, object] = {
+            "id": model_id,
+            "name": MODEL_NAMES[model_id],
+            "available": False,
+            "loaded": False,
+            "device": "ACE-Step local API",
+        }
+        if not ACE_STEP_API_URL:
+            result["reason"] = "ACE-Step is not connected. Set BICOX_ACE_STEP_URL to its local API address."
+            return result
+        headers = {"Authorization": f"Bearer {ACE_STEP_API_KEY}"} if ACE_STEP_API_KEY else {}
+        try:
+            response = httpx.get(f"{ACE_STEP_API_URL}/v1/models", headers=headers, timeout=3.0)
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError):
+            result["reason"] = "The configured ACE-Step local API is unavailable or returned an invalid response."
+            return result
+        data = payload.get("data") if isinstance(payload, dict) else None
+        loaded_models = data.get("models") if isinstance(data, dict) else None
+        is_loaded = isinstance(loaded_models, list) and any(
+            isinstance(model, dict) and model.get("name") == ACE_STEP_DIT_MODEL
+            for model in loaded_models
+        )
+        result["available"] = is_loaded
+        result["loaded"] = is_loaded
+        if not is_loaded:
+            result["reason"] = f"The ACE-Step API is reachable, but {ACE_STEP_DIT_MODEL} is not loaded."
+        return result
+
     path = model_directory(model_id)
     ready = checkpoint_ready(path, model_id)
     device_name, _ = inference_device()
@@ -275,6 +316,146 @@ def get_pipeline(model_id: str) -> BicoXComposer:
         _pipeline_errors.pop(model_id, None)
         _pipelines[model_id] = model_pipeline
         return model_pipeline
+
+
+def _ace_step_data(response: httpx.Response, action: str) -> object:
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"ACE-Step {action} failed with HTTP {response.status_code}.")
+    try:
+        payload = response.json()
+    except ValueError as error:
+        raise HTTPException(status_code=502, detail=f"ACE-Step {action} returned invalid JSON.") from error
+    if not isinstance(payload, dict) or payload.get("code") != 200:
+        raise HTTPException(status_code=502, detail=f"ACE-Step {action} returned an error.")
+    return payload.get("data")
+
+
+async def render_ace_step_track(request: GenerationRequest) -> tuple[bytes, dict[str, object]]:
+    if not ACE_STEP_API_URL:
+        raise HTTPException(status_code=503, detail="ACE-Step local API is not configured.")
+
+    instrumental = request.mode in {"instrumental", "beat_generator"} or request.vocalConfiguration == "instrumental"
+    language_codes = {
+        "Kinyarwanda": "rw",
+        "Kirundi": "rn",
+        "Kiswahili": "sw",
+        "English": "en",
+        "French": "fr",
+        "Lingala": "ln",
+        "Luganda": "lg",
+        "Hausa": "ha",
+        "Yoruba": "yo",
+        "Igbo": "ig",
+        "Akan/Twi": "tw",
+        "Amharic": "am",
+    }
+    prompt_parts = [
+        request.prompt.strip(),
+        f"Title: {request.songTitle.strip()}" if request.songTitle.strip() else "",
+        f"Genres: {', '.join(request.styles)}" if request.styles else "",
+        f"Subgenre: {request.subgenre.strip()}" if request.subgenre.strip() else "",
+        f"Mood: {request.mood}",
+        f"Instruments: {', '.join(request.instruments)}" if request.instruments else "",
+        f"Tradition: {request.tradition}" if request.tradition else "",
+        "Instrumental, no vocals" if instrumental else "",
+        f"Structure: {request.songStructure.strip()}" if request.songStructure.strip() else "",
+    ]
+    headers = {"Authorization": f"Bearer {ACE_STEP_API_KEY}"} if ACE_STEP_API_KEY else {}
+    payload: dict[str, object] = {
+        "prompt": "; ".join(part for part in prompt_parts if part),
+        "lyrics": "" if instrumental else request.lyrics,
+        "thinking": False,
+        "use_cot_caption": False,
+        "use_cot_language": False,
+        "use_format": False,
+        "vocal_language": language_codes.get(request.language, request.language),
+        "audio_format": "wav",
+        "model": ACE_STEP_DIT_MODEL,
+        "audio_duration": request.durationSeconds,
+        "bpm": request.bpm,
+        "key_scale": f"{request.key} {request.scale}" if request.scale != "unspecified" else request.key,
+        "time_signature": request.timeSignature.split("/", 1)[0] if request.timeSignature in {"2/4", "3/4", "4/4", "6/8"} else "",
+        "task_type": "text2music",
+        "batch_size": 1,
+        "inference_steps": 8,
+        "use_random_seed": request.seed is None,
+        "seed": request.seed if request.seed is not None else -1,
+    }
+    timeout = httpx.Timeout(connect=5.0, read=30.0, write=30.0, pool=5.0)
+    try:
+        async with httpx.AsyncClient(base_url=ACE_STEP_API_URL, headers=headers, timeout=timeout) as client:
+            submit_data = _ace_step_data(await client.post("/release_task", json=payload), "task submission")
+            if not isinstance(submit_data, dict) or not isinstance(submit_data.get("task_id"), str):
+                raise HTTPException(status_code=502, detail="ACE-Step did not return a generation task ID.")
+            task_id = submit_data["task_id"]
+            deadline = time.monotonic() + ACE_STEP_MAX_WAIT_SECONDS
+            completed_task: dict[str, object] | None = None
+            while time.monotonic() < deadline:
+                result_data = _ace_step_data(
+                    await client.post("/query_result", json={"task_id_list": [task_id]}),
+                    "task status query",
+                )
+                if not isinstance(result_data, list):
+                    raise HTTPException(status_code=502, detail="ACE-Step returned an invalid task status.")
+                task = next(
+                    (item for item in result_data if isinstance(item, dict) and item.get("task_id") == task_id),
+                    None,
+                )
+                if task is None:
+                    raise HTTPException(status_code=502, detail="ACE-Step no longer recognizes the generation task.")
+                if task.get("status") == 2:
+                    raise HTTPException(status_code=502, detail="ACE-Step generation failed; reserved credits were refunded.")
+                if task.get("status") == 1:
+                    completed_task = task
+                    break
+                await asyncio.sleep(2)
+            if completed_task is None:
+                raise HTTPException(status_code=504, detail="ACE-Step generation timed out; reserved credits were refunded.")
+
+            raw_result = completed_task.get("result")
+            try:
+                result_items = json.loads(raw_result) if isinstance(raw_result, str) else raw_result
+            except json.JSONDecodeError as error:
+                raise HTTPException(status_code=502, detail="ACE-Step returned malformed generation metadata.") from error
+            if not isinstance(result_items, list) or not result_items or not isinstance(result_items[0], dict):
+                raise HTTPException(status_code=502, detail="ACE-Step returned no generated audio file.")
+            generated = result_items[0]
+            audio_url = generated.get("file")
+            parsed_url = urlsplit(audio_url) if isinstance(audio_url, str) else None
+            audio_query = parse_qs(parsed_url.query) if parsed_url else {}
+            audio_paths = audio_query.get("path", [])
+            if (
+                parsed_url is None
+                or parsed_url.scheme
+                or parsed_url.netloc
+                or parsed_url.path != "/v1/audio"
+                or len(audio_paths) != 1
+            ):
+                raise HTTPException(status_code=502, detail="ACE-Step returned an invalid audio download path.")
+            audio_response = await client.get("/v1/audio", params={"path": audio_paths[0]}, timeout=300.0)
+            if audio_response.status_code != 200 or not audio_response.content:
+                raise HTTPException(status_code=502, detail="ACE-Step could not provide the generated audio.")
+    except httpx.TimeoutException as error:
+        raise HTTPException(status_code=504, detail="ACE-Step local API timed out; reserved credits were refunded.") from error
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=503, detail="ACE-Step local API is unavailable; reserved credits were refunded.") from error
+
+    metadata_values = generated.get("metas")
+    generated_metadata = metadata_values if isinstance(metadata_values, dict) else {}
+    metadata: dict[str, object] = {
+        "title": request.songTitle.strip() or "ACE-Step 1.5 composition",
+        "model": "ACE-Step 1.5",
+        "modelFamily": "ACE-Step 1.5",
+        "modelVariant": ACE_STEP_DIT_MODEL,
+        "modelSource": "https://huggingface.co/ACE-Music/Ace-Step1.5",
+        "modelLicense": "MIT (upstream model card)",
+        "styles": request.styles,
+        "durationSeconds": request.durationSeconds,
+        "bpm": generated_metadata.get("bpm", request.bpm),
+        "key": generated_metadata.get("keyscale", request.key),
+        "language": request.language,
+    }
+    return audio_response.content, metadata
 
 
 def render_track(request: GenerationRequest) -> tuple[bytes, dict[str, object]]:
@@ -545,7 +726,10 @@ async def generate(request: GenerationRequest, authorization: str | None = Heade
     except AccountError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     try:
-        audio, metadata = await run_in_threadpool(render_track, request)
+        if request.model == ACE_STEP_MODEL_ID:
+            audio, metadata = await render_ace_step_track(request)
+        else:
+            audio, metadata = await run_in_threadpool(render_track, request)
     except HTTPException:
         settle_generation(AUTH_DATABASE, generation_id, succeeded=False)
         raise
@@ -560,7 +744,7 @@ async def generate(request: GenerationRequest, authorization: str | None = Heade
         content=audio,
         media_type="audio/wav",
         headers={
-            "Content-Disposition": 'inline; filename="bicox-generation.wav"',
+            "Content-Disposition": f'inline; filename="{request.model}-generation.wav"',
             "X-BicoX-Metadata": json.dumps(metadata, ensure_ascii=True, separators=(",", ":")),
             "X-BicoX-Credits-Remaining": str(remaining_credits),
             "Cache-Control": "no-store",

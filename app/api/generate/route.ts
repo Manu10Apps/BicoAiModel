@@ -41,8 +41,8 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     const message = error instanceof Error && error.name === "TimeoutError"
-      ? "BicoX generation timed out. Try a shorter song or check GPU capacity."
-      : "BicoX inference service is unavailable. Start the local GPU inference service and verify its model checkpoints.";
+      ? "Music generation timed out. Try a shorter song or check the selected local model service."
+      : "Music inference service is unavailable. Start the configured local model service and verify its model files.";
     return NextResponse.json({ error: message }, { status: 503 });
   }
 }

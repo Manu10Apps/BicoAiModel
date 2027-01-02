@@ -118,7 +118,7 @@ export default function Home() {
   const [generating, setGenerating] = useState(false);
   const [audioUrl, setAudioUrl] = useState("");
   const [metadata, setMetadata] = useState<{title:string; bpm:number; key:string; model?:string}|null>(null);
-  const [modelId, setModelId] = useState("bicox-v4.1");
+  const [modelId, setModelId] = useState("ace-step-1.5");
   const [models, setModels] = useState<ModelStatus[]>([]);
   const [device, setDevice] = useState("checking");
   const [playing, setPlaying] = useState(false);
@@ -653,7 +653,7 @@ export default function Home() {
                 <div className="prompt-spacer"/>
                 <button className="generate-button" onClick={generate} disabled={generating || (account.role !== "admin" && account.credits < 1)}>
                   {generating ? <span className="spinner"/> : <Icon name="sparkles" size={16}/>}
-                  {generating ? `Generating with ${modelId.replace("bicox-", "BicoX ")}` : "Generate"}
+                  {generating ? `Generating with ${selectedModel?.name || modelId}` : "Generate"}
                 </button>
               </div>
             </div>
@@ -664,6 +664,7 @@ export default function Home() {
                 {models.length
                   ? models.map((model) => <option key={model.id} value={model.id}>{model.name}{model.available ? "" : " · unavailable"}</option>)
                   : <>
+                    <option value="ace-step-1.5">ACE-Step 1.5 · Turbo · unavailable</option>
                     <option value="bicox-v2.6">BicoX v2.6 · unavailable</option>
                     <option value="bicox-v4.0">BicoX v4.0 · unavailable</option>
                     <option value="bicox-v4.1">BicoX v4.1 · unavailable</option>
@@ -706,7 +707,7 @@ export default function Home() {
               <span className="status-dot" />
               {selectedModel?.available
                 ? `${selectedModel.name} ready · ${selectedModel.device || device}`
-                : selectedModel?.reason || (device === "checking" ? "Checking local BicoX inference service…" : "No BicoX checkpoint is configured. See setup instructions.")}
+                : selectedModel?.reason || (device === "checking" ? "Checking local music inference services…" : "No compatible local music model is connected. See setup instructions.")}
             </div>
             {advancedOpen && (
               <div className="advanced-panel">
