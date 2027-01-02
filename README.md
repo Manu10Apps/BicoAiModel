@@ -1,7 +1,9 @@
 # BicoX Studio foundation
 
-This is a new, isolated BicoX Studio slice. It does not restore or modify the
-tracked files currently deleted from the repository.
+This repository contains the BicoX Studio web app and API under
+`bicox-studio/`. The root `Dockerfile` builds both services together so
+Railway can deploy from the repository root without restoring unrelated model
+source files.
 
 ## What is implemented
 
@@ -56,13 +58,24 @@ It reports `not_ready` until an engine is provided by the deployment.
 ```powershell
 cd bicox-studio/web
 npm install
-$env:NEXT_PUBLIC_BICOX_API_URL = "http://localhost:8000"
 npm run dev
 ```
 
-Open `http://localhost:3000`. If the API cannot be reached, the studio displays
-that condition; if the API is available without a trained engine, generation
-stays disabled with an explicit explanation.
+With the API running on port 8000, Next.js proxies `/api/v1/*` to it. Open
+`http://localhost:3000`.
+
+## Railway deployment
+
+Deploy this repository with the service root directory set to the repository
+root (the default). Railway auto-detects the root `Dockerfile`; no `uv.lock` or
+unrelated model source is required. The container runs the Next.js site on
+Railway's `PORT` and the private FastAPI service on `127.0.0.1:8000`; the site
+proxies API requests internally. Check `/api/v1/health` to verify the app/API
+connection.
+
+The procedural preview works after deployment. Full BicoX model generation
+still returns an explicit unavailable status until a trained model engine is
+deployed.
 
 ## Production boundary
 

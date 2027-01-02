@@ -36,9 +36,7 @@ const GenerationAcceptedSchema = z.object({
   status: z.literal("queued"),
 });
 
-const apiBase =
-  process.env.NEXT_PUBLIC_BICOX_API_URL?.replace(/\/+$/, "") ??
-  "http://localhost:8000";
+const apiBase = "";
 
 async function requestJson<T>(
   path: string,
