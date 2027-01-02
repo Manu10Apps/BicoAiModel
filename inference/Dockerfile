@@ -9,5 +9,6 @@ COPY bicox_models /service/bicox_models
 
 ENV BICOX_MODEL_ROOT=/models
 ENV BICOX_DEVICE=auto
+ENV PORT=8001
 EXPOSE 8001
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001"]
+CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8001}"]

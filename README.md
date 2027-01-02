@@ -39,6 +39,12 @@ Open `http://localhost:3000`. The studio shows model availability and inference-
 
 For the web UI alone, run `npm install` and `npm run dev`. Without either a configured ACE-Step service or a native BicoX checkpoint, the UI is available, but generation is intentionally unavailable.
 
+## Deploying on Railway
+
+The root `Dockerfile` runs only the Next.js studio. Deploy the Python API as a separate Railway service using `inference/Dockerfile`; it binds to Railway's `PORT` (defaulting to `8001` for Docker Compose). On the studio service, set `BICOX_INFERENCE_URL` to the inference service's private-network URL, including its assigned port, for example `http://<inference-private-host>:8080`. Do not point it at the studio's own `PORT`.
+
+To allow account creation, set `BICOX_ALLOW_REGISTRATION=true` on the inference service. It remains disabled by default. Mount persistent storage at `/auth` and set `BICOX_AUTH_DATABASE=/auth/accounts.sqlite3` so accounts survive service redeploys. After both services are running, `/api/auth/config` should return `200`; `/api/models` should no longer report that the inference service is not running.
+
 ## Inference service (local development)
 
 For local Python development, use a virtual environment and install a PyTorch build matching your CPU/GPU before the service requirements. From the repository root:

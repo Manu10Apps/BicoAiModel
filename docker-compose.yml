@@ -6,6 +6,7 @@ services:
     environment:
       BICOX_MODEL_ROOT: /models
       BICOX_DEVICE: auto
+      PORT: "8001"
       BICOX_ADMIN_TOKEN: ${BICOX_ADMIN_TOKEN:-}
       BICOX_FEEDBACK_DB: /feedback/human-feedback.sqlite3
       BICOX_AUTH_DATABASE: /auth/accounts.sqlite3
