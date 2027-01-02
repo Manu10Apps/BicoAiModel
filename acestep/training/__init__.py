@@ -7,17 +7,10 @@ including dataset building, audio labeling, and training utilities.
 
 from acestep.training.dataset_builder import DatasetBuilder, AudioSample
 from acestep.training.configs import LoRAConfig, LoKRConfig, TrainingConfig
-from acestep.training.lora_injection import (
+from acestep.training.lora_utils import (
     inject_lora_into_dit,
-    freeze_non_lora_parameters,
-)
-from acestep.training.lora_checkpoint import (
     save_lora_weights,
     load_lora_weights,
-    save_training_checkpoint,
-    load_training_checkpoint,
-)
-from acestep.training.lora_utils import (
     merge_lora_weights,
     check_peft_available,
 )
@@ -46,11 +39,9 @@ from acestep.training.trainer import (
     LIGHTNING_AVAILABLE,
 )
 
-
 def check_lightning_available():
     """Check if Lightning Fabric is available."""
     return LIGHTNING_AVAILABLE
-
 
 __all__ = [
     # Dataset Builder
@@ -60,15 +51,10 @@ __all__ = [
     "LoRAConfig",
     "LoKRConfig",
     "TrainingConfig",
-    # LoRA Injection
+    # LoRA Utils
     "inject_lora_into_dit",
-    "freeze_non_lora_parameters",
-    # LoRA Checkpoint
     "save_lora_weights",
     "load_lora_weights",
-    "save_training_checkpoint",
-    "load_training_checkpoint",
-    # LoRA Utils
     "merge_lora_weights",
     "check_peft_available",
     # LoKr Utils

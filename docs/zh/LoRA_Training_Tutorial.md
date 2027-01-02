@@ -271,8 +271,6 @@ Close your eyes and feel the sound
 
 > 以上数值仅供参考，请根据实际情况调整。
 
-> **💡 推荐使用 LoKr：** LoKR 大幅提升了训练效率，原本需要一小时的训练现在只需 5 分钟——速度提升超过 10 倍。这对于在消费级 GPU 上训练尤为关键。您可以在 **Train LoKr** 选项卡中尝试 LoKr 训练，或使用 [Side-Step](https://github.com/koda-dernet/Side-Step) 工具包进行命令行 LoKr 训练。详见 [Training Guide](../sidestep/Training%20Guide.md)。
-
 3. 点击 **Start Training**，等待训练完成。
 
 ![](../pics/07_train.jpg)
